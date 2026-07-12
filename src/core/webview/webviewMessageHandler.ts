@@ -47,6 +47,7 @@ import { Terminal } from "../../integrations/terminal/Terminal"
 import { openFile } from "../../integrations/misc/open-file"
 import { openImage, saveImage } from "../../integrations/misc/image-handler"
 import { selectImages } from "../../integrations/misc/process-images"
+import { readImageDataUrlsFromPaths, processDroppedUriText } from "../../integrations/misc/process-dropped-files"
 import { getTheme } from "../../integrations/theme/getTheme"
 import { searchWorkspaceFiles } from "../../services/search/file-search"
 import { fileExistsAtPath } from "../../utils/fs"
@@ -758,6 +759,35 @@ export const webviewMessageHandler = async (provider: ClineProvider, message: We
 				messageTs: message.messageTs,
 			})
 			break
+		case "attachDroppedPaths": {
+			const droppedPaths = message.paths ?? []
+			const droppedImages = await readImageDataUrlsFromPaths(droppedPaths)
+			if (droppedImages.length > 0) {
+				await provider.postMessageToWebview({
+					type: "selectedImages",
+					images: droppedImages,
+				})
+			}
+			break
+		}
+		case "attachDroppedRaw": {
+			const cwd = getWorkspacePath() || provider.cwd
+			const { images, mentionText } = await processDroppedUriText(message.text ?? "", cwd)
+			if (images.length > 0) {
+				await provider.postMessageToWebview({
+					type: "selectedImages",
+					images,
+				})
+			}
+			if (mentionText) {
+				await provider.postMessageToWebview({
+					type: "invoke",
+					invoke: "setChatBoxMessage",
+					text: `${mentionText} `,
+				})
+			}
+			break
+		}
 		case "exportCurrentTask":
 			const currentTaskId = provider.getCurrentTask()?.taskId
 			if (currentTaskId) {

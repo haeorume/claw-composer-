@@ -219,6 +219,7 @@ export const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 		const [justDeletedSpaceAfterMention, setJustDeletedSpaceAfterMention] = useState(false)
 		const [intendedCursorPosition, setIntendedCursorPosition] = useState<number | null>(null)
 		const contextMenuContainerRef = useRef<HTMLDivElement>(null)
+		const chatAreaContainerRef = useRef<HTMLDivElement>(null)
 		const [isEnhancingPrompt, setIsEnhancingPrompt] = useState(false)
 		const [isFocused, setIsFocused] = useState(false)
 
@@ -807,55 +808,79 @@ export const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 		)
 
 		const handleDrop = useCallback(
-			async (e: React.DragEvent<HTMLDivElement>) => {
+			async (e: React.DragEvent<HTMLElement>) => {
 				e.preventDefault()
+				e.stopPropagation()
 				setIsDraggingOver(false)
+
+				const isImagePath = (filePath: string) => /\.(png|jpe?g|webp)$/i.test(filePath)
 
 				const textFieldList = e.dataTransfer.getData("text")
 				const textUriList = e.dataTransfer.getData("application/vnd.code.uri-list")
-				// When textFieldList is empty, it may attempt to use textUriList obtained from drag-and-drop tabs; if not empty, it will use textFieldList.
-				const text = textFieldList || textUriList
-				if (text) {
-					// Split text on newlines to handle multiple files
-					const lines = text.split(/\r?\n/).filter((line) => line.trim() !== "")
+				const osUriList = e.dataTransfer.getData("text/uri-list")
+				const combinedUriText = textUriList || osUriList || textFieldList
+
+				if (combinedUriText) {
+					const lines = combinedUriText
+						.split(/\r?\n/)
+						.filter((line) => line.trim() !== "" && !line.trim().startsWith("#"))
 
 					if (lines.length > 0) {
-						// Process each line as a separate file path
-						let newValue = inputValue.slice(0, cursorPosition)
-						let totalLength = 0
+						const imagePaths: string[] = []
+						const contextLines: string[] = []
 
-						// Using a standard for loop instead of forEach for potential performance gains.
-						for (let i = 0; i < lines.length; i++) {
-							const line = lines[i]
-							// Convert each path to a mention-friendly format
-							const mentionText = convertToMentionPath(line, cwd)
-							newValue += mentionText
-							totalLength += mentionText.length
-
-							// Add space after each mention except the last one
-							if (i < lines.length - 1) {
-								newValue += " "
-								totalLength += 1
+						for (const line of lines) {
+							let normalized = line
+							if (normalized.startsWith("file://")) {
+								normalized = decodeURIComponent(normalized.slice(7))
+								if (normalized.startsWith("/") && normalized[2] === ":") {
+									normalized = normalized.slice(1)
+								}
+							}
+							if (isImagePath(normalized)) {
+								imagePaths.push(normalized)
+							} else {
+								contextLines.push(line)
 							}
 						}
 
-						// Add space after the last mention and append the rest of the input
-						newValue += " " + inputValue.slice(cursorPosition)
-						totalLength += 1
+						if (imagePaths.length > 0 && typeof vscode !== "undefined") {
+							vscode.postMessage({ type: "attachDroppedPaths", paths: imagePaths })
+						}
 
-						setInputValue(newValue)
-						const newCursorPosition = cursorPosition + totalLength
-						setCursorPosition(newCursorPosition)
-						setIntendedCursorPosition(newCursorPosition)
+						if (contextLines.length > 0) {
+							let newValue = inputValue.slice(0, cursorPosition)
+							let totalLength = 0
+
+							for (let i = 0; i < contextLines.length; i++) {
+								const line = contextLines[i]
+								const mentionText = convertToMentionPath(line, cwd)
+								newValue += mentionText
+								totalLength += mentionText.length
+
+								if (i < contextLines.length - 1) {
+									newValue += " "
+									totalLength += 1
+								}
+							}
+
+							newValue += " " + inputValue.slice(cursorPosition)
+							totalLength += 1
+
+							setInputValue(newValue)
+							const newCursorPosition = cursorPosition + totalLength
+							setCursorPosition(newCursorPosition)
+							setIntendedCursorPosition(newCursorPosition)
+						}
+
+						return
 					}
-
-					return
 				}
 
 				const files = Array.from(e.dataTransfer.files)
 
 				if (files.length > 0) {
-					const acceptedTypes = ["png", "jpeg", "webp"]
+					const acceptedTypes = ["png", "jpeg", "jpg", "webp"]
 
 					const imageFiles = files.filter((file) => {
 						const [type, subtype] = file.type.split("/")
@@ -888,10 +913,6 @@ export const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 							setSelectedImages((prevImages) =>
 								[...prevImages, ...dataUrls].slice(0, MAX_IMAGES_PER_MESSAGE),
 							)
-
-							if (typeof vscode !== "undefined") {
-								vscode.postMessage({ type: "draggedImages", dataUrls: dataUrls })
-							}
 						} else {
 							console.warn(t("chat:noValidImages"))
 						}
@@ -910,6 +931,69 @@ export const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 				t,
 			],
 		)
+
+		const handleDragOver = useCallback((e: React.DragEvent<HTMLElement>) => {
+			e.preventDefault()
+			e.stopPropagation()
+			setIsDraggingOver(true)
+			e.dataTransfer.dropEffect = "copy"
+		}, [])
+
+		const handleDragLeave = useCallback((e: React.DragEvent<HTMLElement>) => {
+			e.preventDefault()
+			const rect = e.currentTarget.getBoundingClientRect()
+
+			if (
+				e.clientX <= rect.left ||
+				e.clientX >= rect.right ||
+				e.clientY <= rect.top ||
+				e.clientY >= rect.bottom
+			) {
+				setIsDraggingOver(false)
+			}
+		}, [])
+
+		// VS Code 웹뷰: textarea·전체 채팅 영역 모두 드롭 수신
+		useEffect(() => {
+			const container = chatAreaContainerRef.current
+			if (!container) {
+				return
+			}
+
+			const onDragOver = (event: DragEvent) => {
+				event.preventDefault()
+				setIsDraggingOver(true)
+				if (event.dataTransfer) {
+					event.dataTransfer.dropEffect = "copy"
+				}
+			}
+
+			const onDragLeave = (event: DragEvent) => {
+				const rect = container.getBoundingClientRect()
+				if (
+					event.clientX <= rect.left ||
+					event.clientX >= rect.right ||
+					event.clientY <= rect.top ||
+					event.clientY >= rect.bottom
+				) {
+					setIsDraggingOver(false)
+				}
+			}
+
+			const onDrop = (event: DragEvent) => {
+				handleDrop(event as unknown as React.DragEvent<HTMLElement>)
+			}
+
+			container.addEventListener("dragover", onDragOver)
+			container.addEventListener("dragleave", onDragLeave)
+			container.addEventListener("drop", onDrop)
+
+			return () => {
+				container.removeEventListener("dragover", onDragOver)
+				container.removeEventListener("dragleave", onDragLeave)
+				container.removeEventListener("drop", onDrop)
+			}
+		}, [handleDrop])
 
 		const [isTtsPlaying, setIsTtsPlaying] = useState(false)
 
@@ -952,32 +1036,11 @@ export const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 				)}>
 				<div className={cn(!isEditMode && "relative")}>
 					<div
+						ref={chatAreaContainerRef}
 						className={cn("chat-text-area", !isEditMode && "relative", "flex", "flex-col", "outline-none")}
 						onDrop={handleDrop}
-						onDragOver={(e) => {
-							// Only allowed to drop images/files on shift key pressed.
-							if (!e.shiftKey) {
-								setIsDraggingOver(false)
-								return
-							}
-
-							e.preventDefault()
-							setIsDraggingOver(true)
-							e.dataTransfer.dropEffect = "copy"
-						}}
-						onDragLeave={(e) => {
-							e.preventDefault()
-							const rect = e.currentTarget.getBoundingClientRect()
-
-							if (
-								e.clientX <= rect.left ||
-								e.clientX >= rect.right ||
-								e.clientY <= rect.top ||
-								e.clientY >= rect.bottom
-							) {
-								setIsDraggingOver(false)
-							}
-						}}>
+						onDragOver={handleDragOver}
+						onDragLeave={handleDragLeave}>
 						{showContextMenu && (
 							<div
 								ref={contextMenuContainerRef}
@@ -1119,6 +1182,8 @@ export const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 									"scrollbar-hide",
 								)}
 								onScroll={() => updateHighlights()}
+								onDragOver={handleDragOver}
+								onDrop={handleDrop}
 							/>
 
 							<div className="absolute bottom-2 right-1 z-30 flex flex-col items-center gap-0">

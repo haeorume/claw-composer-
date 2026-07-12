@@ -117,7 +117,7 @@
 	},
 	"scrollToBottom": "Scroll to bottom of chat",
 	"scrollToLatestCheckpoint": "Scroll to previous checkpoint",
-	"about": "Roo is a whole AI dev team in your editor",
+	"about": "Plan, build, and ship with AI",
 	"docs": "Check our <DocsLink>docs</DocsLink> to get started",
 	"onboarding": "What would you like to do?",
 	"rooTips": {
@@ -148,10 +148,10 @@
 	"pressToSend": "Press {{keyCombination}} to send",
 	"stopTts": "Stop text-to-speech",
 	"typeMessage": "Type a message...",
-	"typeTask": "Type your task here...",
-	"addContext": "@ to add context, / for commands",
-	"dragFiles": "hold shift to drag in files",
-	"dragFilesImages": "hold shift to drag in files/images",
+	"typeTask": "Plan, Build, / for skills, @ for context",
+	"addContext": "@ for context, / for commands",
+	"dragFiles": "drop files to attach",
+	"dragFilesImages": "drop files or images to attach",
 	"errorReadingFile": "Error reading file",
 	"noValidImages": "No valid images were processed",
 	"separator": "Separator",
@@ -279,10 +279,10 @@
 	"response": "Response",
 	"arguments": "Arguments",
 	"text": {
-		"rooSaid": "Roo said"
+		"rooSaid": ""
 	},
 	"feedback": {
-		"youSaid": "You said"
+		"youSaid": ""
 	},
 	"mcp": {
 		"wantsToUseTool": "Roo wants to use a tool on the {{serverName}} MCP server",
